@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Photobooth Web</title>
+  <style>
+    :root{
+      --bg:#0f172a;
+      --panel:#111827ee;
+      --accent:#22d3ee;
+      --text:#e5e7eb;
+      --muted:#9ca3af;
+      --danger:#ef4444;
+      --success:#10b981;
+    }
+    *{box-sizing:border-box}
+    body{margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,Inter,Arial; background:radial-gradient(1200px 600px at 10% -10%, #1f2937 0%, #0b1020 60%, #050814 100%); color:var(--text);}
+    header{display:flex; align-items:center; justify-content:space-between; gap:12px; padding:16px 20px; position:sticky; top:0; backdrop-filter: blur(8px); background:#0b1020aa; border-bottom:1px solid #1f2937;}
+    header h1{font-size:20px; margin:0; letter-spacing:0.3px}
+    main{display:grid; grid-template-columns: 1.2fr 0.8fr; gap:16px; padding:16px; max-width:1200px; margin:0 auto}
+    @media(max-width: 980px){ main{grid-template-columns:1fr} }
+
+    .stage{ position:relative; border-radius:18px; overflow:hidden; background:#0b1225; border:1px solid #1f253d; min-height:360px; }
+    video, canvas{ width:100%; height:auto; display:block; background:#000; }
+    .overlay{position:absolute; inset:0; display:grid; place-items:center; pointer-events:none}
+    .countdown{font-size:96px; font-weight:800; color:white; text-shadow:0 8px 24px rgba(0,0,0,.6); opacity:0; transition:opacity .15s ease}
+    .gridlines{position:absolute; inset:0; background:
+      linear-gradient(to right, #ffffff20 1px, transparent 1px) 0 0/33.333% 100%,
+      linear-gradient(to bottom, #ffffff20 1px, transparent 1px) 0 0/100% 33.333%; mix-blend-mode:screen; opacity:.35; pointer-events:none}
+
+    .controls{ display:flex; flex-wrap:wrap; gap:10px; padding:12px; background:var(--panel); border:1px solid #1f2937; border-radius:16px; }
+    .controls .group{display:flex; gap:8px; align-items:center; flex-wrap:wrap}
+    .controls label{font-size:12px; color:var(--muted)}
+    button, select{ background:#0f172a; color:var(--text); border:1px solid #243041; padding:10px 12px; border-radius:12px; cursor:pointer; font-weight:600; }
+    button:hover{border-color:#2f3e54}
+    button.primary{background:linear-gradient(180deg, #1fb6ff33, #0ea5e9 10%, #0284c7); border-color:#0ea5e9}
+    button.danger{border-color:#ef4444; color:#fecaca}
+    button.success{border-color:#10b981; color:#d1fae5}
+    button:disabled{opacity:.5; cursor:not-allowed}
+    .pill{padding:6px 10px; border-radius:999px; font-size:12px; border:1px solid #243041; background:#0b1225; color:#cbd5e1}
+
+    .sidebar{display:flex; flex-direction:column; gap:12px}
+    .gallery{display:grid; grid-template-columns: repeat(auto-fill, minmax(120px,1fr)); gap:10px; border-radius:16px; padding:12px; background:var(--panel); border:1px solid #1f2937; min-height:120px}
+    .thumb{position:relative; overflow:hidden; border-radius:12px; border:1px solid #22314a}
+    .thumb img{width:100%; height:100%; object-fit:cover; display:block}
+    .thumb .actions{position:absolute; inset:auto 6px 6px auto; display:flex; gap:6px}
+    .thumb a, .thumb button{padding:6px 8px; font-size:12px}
+
+    .hint{font-size:12px; color:#9ca3af}
+    .status{font-size:13px; color:#a7f3d0}
+    .hidden{display:none}
+    .mirrored{transform: scaleX(-1)}
+  </style>
+</head>
+<body>
+  <header>
+    <h1>📸 Photobooth Web</h1>
+    <div class="hint">Space: chụp • M: lật gương • G: lưới • B: chụp bộ khung</div>
+  </header>
+
+  <main>
+    <section>
+      <div class="stage">
+        <video id="preview" playsinline autoplay muted></video>
+        <canvas id="frame" class="hidden"></canvas>
+        <div class="overlay"><div id="countdown" class="countdown">3</div></div>
+        <div class="gridlines" id="grid" style="display:none"></div>
+      </div>
+
+      <div class="controls" style="margin-top:12px">
+        <div class="group">
+          <button id="start" class="primary">🎥 Bật camera</button>
+          <button id="snap" class="success" disabled>📸 Chụp</button>
+          <button id="timer" disabled>⏱️ Hẹn giờ 3s</button>
+          <button id="clear" class="danger">🗑️ Xoá thư viện</button>
+        </div>
+        <div class="group">
+          <label for="filters">Hiệu ứng</label>
+          <select id="filters">
+            <option value="none">Không</option>
+            <option value="grayscale(1)">Đen trắng</option>
+            <option value="sepia(0.9) contrast(1.05)">Sepia</option>
+            <option value="invert(1)">Âm bản</option>
+            <option value="saturate(1.6) contrast(1.05)">Đậm màu</option>
+            <option value="brightness(1.15) contrast(1.1)">Sáng + Tương phản</option>
+            <option value="hue-rotate(30deg) saturate(1.3)">Hồng ấm</option>
+            <option value="hue-rotate(200deg) saturate(1.2)">Xanh mát</option>
+            <option value="blur(2px) brightness(1.1)">Mờ mịn</option>
+            <option value="grayscale(1) contrast(1.2) brightness(1.1)">Vintage</option>
+          </select>
+          <span class="pill" id="mirrorPill">Gương: OFF</span>
+          <button id="mirror">🔁 Lật gương</button>
+        </div>
+        <div class="group">
+          <label for="resolution">Độ phân giải</label>
+          <select id="resolution">
+            <option value="default">Mặc định</option>
+            <option value="1280x720">1280×720 (HD)</option>
+            <option value="1920x1080">1920×1080 (Full HD)</option>
+            <option value="2560x1440">2560×1440 (2K)</option>
+          </select>
+          <button id="switch" title="Đổi camera" disabled>🔁 Đổi camera</button>
+          <label for="format">Lưu</label>
+          <select id="format">
+            <option value="png">PNG</option>
+            <option value="jpeg">JPEG</option>
+          </select>
+          <label for="quality">Chất lượng</label>
+          <select id="quality">
+            <option value="1">Cao</option>
+            <option value="0.8">Tốt</option>
+            <option value="0.6">Vừa</option>
+          </select>
+        </div>
+        <!-- KHUNG 4/6 ẢNH + HẸN GIỜ TỰ ĐỘNG -->
+        <div class="group">
+          <label for="layout">Khung</label>
+          <select id="layout">
+            <option value="none">Không dùng khung</option>
+            <option value="grid4">Khung 4 ảnh (2×2)</option>
+            <option value="grid6">Khung 6 ảnh (3×2)</option>
+          </select>
+          <label for="gap">Khoảng cách</label>
+          <select id="gap">
+            <option value="20">20px</option>
+            <option value="32">32px</option>
+            <option value="12">12px</option>
+          </select>
+          <label for="edge">Viền trắng</label>
+          <select id="edge">
+            <option value="40">40px</option>
+            <option value="24">24px</option>
+            <option value="0">0px</option>
+          </select>
+          <label for="interval">Chu kỳ chụp</label>
+          <select id="interval">
+            <option value="3">3 giây</option>
+            <option value="2">2 giây</option>
+            <option value="5">5 giây</option>
+            <option value="1">1 giây</option>
+          </select>
+          <button id="collage" disabled>🧩 Chụp bộ khung</button>
+        </div>
+        <div class="status" id="status">Chưa bật camera.</div>
+      </div>
+    </section>
+
+    <aside class="sidebar">
+      <div class="controls">
+        <div class="group">
+          <label>Thư viện ảnh đã chụp</label>
+          <div class="hint">Ảnh/khung sau khi chụp sẽ hiện ở dưới. Nhấn tải về để lưu.</div>
+        </div>
+      </div>
+      <div id="gallery" class="gallery"></div>
+    </aside>
+  </main>
+
+  <script>
+    const $ = s => document.querySelector(s);
+    const preview = $('#preview');
+    const canvas = $('#frame');
+    const ctx = canvas.getContext('2d');
+    const startBtn = $('#start');
+    const snapBtn = $('#snap');
+    const timerBtn = $('#timer');
+    const switchBtn = $('#switch');
+    const clearBtn = $('#clear');
+    const filters = $('#filters');
+    const resolution = $('#resolution');
+    const mirrorBtn = $('#mirror');
+    const mirrorPill = $('#mirrorPill');
+    const formatSel = $('#format');
+    const qualitySel = $('#quality');
+    const statusEl = $('#status');
+    const countdownEl = $('#countdown');
+    const grid = $('#grid');
+    const layoutSel = $('#layout');
+    const collageBtn = $('#collage');
+    const gapSel = $('#gap');
+    const edgeSel = $('#edge');
+    const intervalSel = $('#interval');
+    const gallery = $('#gallery');
+
+    let stream = null;
+    let devices = [];
+    let currentDeviceIndex = 0;
+    let mirrored = false;
+
+    function humanTime(){ const d = new Date(); const pad = n => String(n).padStart(2,'0'); return `${d.getFullYear()}${pad(d.getMonth()+1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`; }
+
+    async function enumerateCameras(){ try{ const all = await navigator.mediaDevices.enumerateDevices(); devices = all.filter(d => d.kind === 'videoinput'); switchBtn.disabled = devices.length <= 1; }catch(err){ console.warn(err); } }
+
+    function buildConstraints(){ const res = resolution.value; let width, height; if(res !== 'default'){ [width, height] = res.split('x').map(Number); } const device = devices[currentDeviceIndex]; return { audio:false, video:{ facingMode: device? undefined : 'user', deviceId: device?.deviceId || undefined, width: width? {ideal: width}: undefined, height: height? {ideal: height}: undefined } }; }
+
+    async function startCamera(){ try{ if(stream){ stream.getTracks().forEach(t=>t.stop()); } stream = await navigator.mediaDevices.getUserMedia(buildConstraints()); preview.srcObject = stream; await preview.play(); await enumerateCameras(); snapBtn.disabled = false; timerBtn.disabled = false; updateCollageState(); statusEl.textContent = `Đang phát ${preview.videoWidth}×${preview.videoHeight} từ camera ${currentDeviceIndex+1}/${Math.max(devices.length,1)}.`; }catch(err){ console.error(err); statusEl.textContent = 'Không truy cập được camera. Hãy kiểm tra quyền hoặc dùng HTTPS/localhost.'; } }
+
+    function computeFilter(){ return filters.value === 'none' ? 'none' : filters.value; }
+
+    function drawToCanvas(){ const w = preview.videoWidth; const h = preview.videoHeight; if(!w || !h){ return null; } canvas.width = w; canvas.height = h; ctx.save(); ctx.clearRect(0,0,w,h); ctx.filter = computeFilter(); if(mirrored){ ctx.translate(w,0); ctx.scale(-1,1); } ctx.drawImage(preview, 0, 0, w, h); ctx.restore(); return canvas; }
+
+    function saveDataUrl(dataUrl, filenameBase='photobooth'){ const a = document.createElement('a'); a.href = dataUrl; a.download = `${filenameBase}_${humanTime()}.${formatSel.value==='jpeg'?'jpeg':'png'}`; a.click(); addThumb(dataUrl); }
+
+    function saveCanvas(){ const ext = formatSel.value === 'jpeg' ? 'jpeg' : 'png'; const q = Number(qualitySel.value||'1'); const mime = ext==='jpeg'?'image/jpeg':'image/png'; const data = canvas.toDataURL(mime, q); saveDataUrl(data, 'photobooth'); }
+
+    function addThumb(dataUrl){ const wrap = document.createElement('div'); wrap.className = 'thumb'; const img = document.createElement('img'); img.src = dataUrl; const actions = document.createElement('div'); actions.className = 'actions'; const dl = document.createElement('a'); dl.textContent='Tải'; dl.href=dataUrl; dl.download=`photobooth_${humanTime()}.png`; const rm = document.createElement('button'); rm.textContent='Xoá'; rm.onclick = ()=> wrap.remove(); actions.append(dl, rm); wrap.append(img, actions); gallery.prepend(wrap); }
+
+    async function countdown(seconds){ countdownEl.style.opacity = 1; for(let i=seconds; i>0; i--){ countdownEl.textContent = i; await new Promise(r=>setTimeout(r,1000)); } countdownEl.style.opacity = 0; }
+
+    function takePhoto(){ const ok = drawToCanvas(); if(!ok){ statusEl.textContent = 'Chưa sẵn sàng chụp. Hãy đợi video tải.'; return; } saveCanvas(); flashEffect(); }
+
+    function flashEffect(){ const flash = document.createElement('div'); flash.style.position='fixed'; flash.style.inset='0'; flash.style.background='white'; flash.style.opacity='0.85'; flash.style.transition='opacity .25s ease'; flash.style.pointerEvents='none'; document.body.appendChild(flash); requestAnimationFrame(()=>{ flash.style.opacity='0'; setTimeout(()=>flash.remove(), 260); }); }
+
+    // ===== Khung 4/6 ảnh với hẹn giờ tự động =====
+    function updateCollageState(){ collageBtn.disabled = (layoutSel.value==='none') || !preview.srcObject; }
+
+    async function takeTimedBurst(n, seconds){
+      const shots = [];
+      for(let i=0;i<n;i++){
+        await countdown(seconds);
+        const ok = drawToCanvas(); if(!ok) break;
+        const mime = (formatSel.value==='jpeg') ? 'image/jpeg' : 'image/png';
+        shots.push(canvas.toDataURL(mime, Number(qualitySel.value||'1')));
+        flashEffect();
+      }
+      return shots;
+    }
+
+    function drawImageCover(ctx, img, x, y, w, h){ const iw = img.width, ih = img.height; const ir = iw/ih; const cr = w/h; let dw=w, dh=h, dx=x, dy=y; if(ir > cr){ const scale = h/ih; dw = iw*scale; dh = h; dx = x + (w - dw)/2; dy = y; } else { const scale = w/iw; dw = w; dh = ih*scale; dx = x; dy = y + (h - dh)/2; } ctx.drawImage(img, dx, dy, dw, dh); }
+
+    async function composeCollage(kind, shots, opts){ const cols = kind==='grid4' ? 2 : 3; const rows = 2; const gap = Number(opts.gap||20); const edge = Number(opts.edge||40); const cellW = 640; const cellH = 640 * (preview.videoHeight/Math.max(preview.videoWidth,1)); const W = edge*2 + cols*cellW + (cols-1)*gap; const H = edge*2 + rows*cellH + (rows-1)*gap; const out = document.createElement('canvas'); out.width = Math.round(W); out.height = Math.round(H); const octx = out.getContext('2d'); octx.fillStyle = '#fff'; octx.fillRect(0,0,out.width,out.height); const imgs = await Promise.all(shots.map(src=> new Promise(res=>{ const im = new Image(); im.onload=()=>res(im); im.src=src; }))); let idx=0; for(let r=0;r<rows;r++){ for(let c=0;c<cols;c++){ if(idx >= imgs.length) break; const x = edge + c*(cellW+gap); const y = edge + r*(cellH+gap); const radius = 16; octx.save(); octx.beginPath(); octx.moveTo(x+radius, y); octx.arcTo(x+cellW, y, x+cellW, y+cellH, radius); octx.arcTo(x+cellW, y+cellH, x, y+cellH, radius); octx.arcTo(x, y+cellH, x, y, radius); octx.arcTo(x, y, x+cellW, y, radius); octx.closePath(); octx.clip(); drawImageCover(octx, imgs[idx], x, y, cellW, cellH); octx.restore(); idx++; } } return out.toDataURL(formatSel.value==='jpeg'?'image/jpeg':'image/png', Number(qualitySel.value||'1')); }
+
+    async function handleCollage(){ const kind = layoutSel.value; if(kind==='none') return; const need = kind==='grid4' ? 4 : 6; const sec = Number(intervalSel.value||3); statusEl.textContent = `Bắt đầu hẹn giờ ${sec}s/chụp • Tổng ${need} ảnh...`; const shots = await takeTimedBurst(need, sec); if(shots.length !== need){ statusEl.textContent = 'Chụp chưa đủ ảnh (camera chưa sẵn sàng?). Thử lại nhé.'; return; } const dataUrl = await composeCollage(kind, shots, {gap: gapSel.value, edge: edgeSel.value}); saveDataUrl(dataUrl, `photobooth_${kind}`); statusEl.textContent = `Đã tạo khung ${need} ảnh.`; }
+
+    // Events
+    startBtn.addEventListener('click', startCamera);
+    snapBtn.addEventListener('click', takePhoto);
+    timerBtn.addEventListener('click', ()=> countdown(3).then(takePhoto));
+    mirrorBtn.addEventListener('click', ()=>{ mirrored = !mirrored; preview.classList.toggle('mirrored', mirrored); mirrorPill.textContent = `Gương: ${mirrored? 'ON':'OFF'}`; });
+    resolution.addEventListener('change', startCamera);
+    filters.addEventListener('change', ()=>{ preview.style.filter = computeFilter(); });
+    switchBtn.addEventListener('click', async ()=>{ if(devices.length <= 1) return; currentDeviceIndex = (currentDeviceIndex + 1) % devices.length; await startCamera(); });
+    clearBtn.addEventListener('click', ()=>{ gallery.innerHTML=''; });
+
+    layoutSel.addEventListener('change', updateCollageState);
+    collageBtn.addEventListener('click', handleCollage);
+
+    // Keyboard
+    window.addEventListener('keydown', (e)=>{ if(e.code === 'Space'){ e.preventDefault(); if(!snapBtn.disabled) takePhoto(); } if(e.key.toLowerCase() === 'm'){ mirrorBtn.click(); } if(e.key.toLowerCase() === 'g'){ grid.style.display = grid.style.display==='none'? 'block':'none'; } if(e.key.toLowerCase() === 'b'){ if(!collageBtn.disabled) handleCollage(); } });
+
+    if(navigator.mediaDevices?.getUserMedia){ enumerateCameras(); } else { statusEl.textContent = 'Trình duyệt không hỗ trợ camera (getUserMedia). Hãy dùng Chrome/Edge/Firefox.'; startBtn.disabled = true; snapBtn.disabled = true; timerBtn.disabled = true; }
+  </script>
+</body>
+</html>
